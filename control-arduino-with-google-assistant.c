@@ -6,6 +6,7 @@
 
 #define RELAY_GPIO GPIO_NUM_26 // Relay control
 static const char *TAG = "ASSIST"; // Tag
+static int backoff_ms = 2000; // Initial backoff
 
 static void webhook_task(void *arg) { // Task to poll webhook
   esp_http_client_config_t cfg = { .url = "https://maker.ifttt.com/trigger/demo/with/key/REPLACE" }; // IFTTT demo
@@ -13,9 +14,15 @@ static void webhook_task(void *arg) { // Task to poll webhook
   while (true) { // Loop
     if (esp_http_client_perform(client) == ESP_OK) { // Perform
       int code = esp_http_client_get_status_code(client); // Status
-      gpio_set_level(RELAY_GPIO, code == 200); // Drive relay
+      gpio_set_level(RELAY_GPIO, code == 200); // Drive relay ON when HTTP 200
+      ESP_LOGI(TAG, "Webhook status=%d relay=%d", code, code==200); // Log
+      backoff_ms = 2000; // Reset backoff
+      vTaskDelay(pdMS_TO_TICKS(5000)); // Normal interval
+    } else { // On error
+      ESP_LOGW(TAG, "Webhook failed, backoff=%dms", backoff_ms); // Warn
+      vTaskDelay(pdMS_TO_TICKS(backoff_ms)); // Backoff delay
+      backoff_ms = backoff_ms < 60000 ? backoff_ms * 2 : 60000; // Exponential backoff
     } // End if
-    vTaskDelay(pdMS_TO_TICKS(5000)); // 5s interval
   } // End loop
 } // End task
 
